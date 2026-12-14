@@ -2,6 +2,8 @@
 
 A zero-dependency Python standard library for compiling structured programs into [Piet](https://www.dangermouse.net/esoteric/piet.html) bitmaps.
 
+**Showroom & release journal:** [tcsenpai.github.io/pietlib](https://tcsenpai.github.io/pietlib/)
+
 Piet has no runtime imports or functions: every program is a single 2D image. `pietlib` lets you compose named stack frames, arrays, control flow, string tokenizers, bitwise math, encodings, cryptography (SHA-256, HMAC-SHA256, AES-128), OS host-bridge syscalls, and Mondrian art decoration, then emits a lossless 24-bit RGB PNG using Python's standard library.
 
 [![pietsh: a working Unix shell compiled into a Mondrian Piet painting](examples/pietsh/pietsh_art.png)](examples/pietsh/README.md)
