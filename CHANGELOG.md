@@ -2,6 +2,15 @@
 
 All notable changes to `pietlib` are documented here.
 
+## [0.5.0] - 2026-12-14
+
+### Added
+- `pietlib.io`: `read_char_eof()` (unambiguous `-1` sentinel EOF detection for Piet's no-op `in_char`) and `parse_int_line()` (signed decimal parser); `parse_uint_line()` now terminates cleanly on EOF.
+- `pietlib.mem`: `alloc_zeros()` (O(1) codel width loop), `offset` parameter on `array_get`/`array_set`, and `Frame` multi-array support (`alloc_array`, `array_len`, `array_offset`, `array_get`, `array_set`, `array_get_const`, `array_set_const`, `switch_case`).
+- `pietlib.str`: 31-bit roll-safe DJB2 string hashing (`djb2_31_py`, `djb2_31_init`, `djb2_31_step`), collision-checked `str_switch` / `frame_str_switch`, `is_space`, `is_ident`, and Frame buffer helpers (`buf_read_line`, `buf_emit`, `buf_hash_djb2`, `buf_skip_spaces`, `buf_scan_token`, `buf_parse_int`).
+- `pietlib.sys`: Piet Host-Bridge Protocol (PHB/1) syscall widgets (`sys_frame`, `sys_request_line`, `sys_exec`, `sys_cd`, `sys_pwd_emit`, `sys_getenv_request`, `sys_setenv`, `sys_unsetenv`, `sys_time`, `sys_rand_request`).
+- `pietlib.host`: zero-dependency PHB/1 host-bridge runner (`run_host`) and `piet-host` CLI enabling interactive Piet programs and real OS shells.
+
 ## [0.4.1] - 2026-12-14
 
 ### Changed

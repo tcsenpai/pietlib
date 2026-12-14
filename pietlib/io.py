@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from .core import Widget, ops_widget, seq
+from .core import Widget, empty_widget, ops_widget, seq
 from .flow import if_nonzero, repeat_loop, while_loop
-from .stack import add, div, dup, greater, mod, mul, not_, pop, push_const, push_const_ops, roll, sub, swap
+from .stack import add, div, dup, eq_const, greater, mod, mul, not_, pop, push_const, push_const_ops, roll, sub, swap
 
 
 def read_num() -> Widget:
@@ -15,6 +15,23 @@ def read_num() -> Widget:
 def read_char() -> Widget:
     """Read Unicode character from STDIN -> push code point onto stack."""
     return ops_widget([("in_char", None)])
+
+
+def read_char_eof() -> Widget:
+    """Read one byte/char from STDIN, pushing `0..255` on success or `-1` on EOF.
+
+    In Piet, `in_char` on EOF is a no-op (pushes nothing). Pushing sentinel `-1` first
+    lets us detect EOF unambiguously since valid byte code points are always `>= 0`.
+    """
+    # Stack: [-1] -> in_char -> [-1] (EOF) or [-1, ch] (ch >= 0)
+    # Test 0 > top (true iff top < 0, i.e. EOF):
+    is_eof = seq(dup(), push_const(0), swap(), greater())
+    return seq(
+        push_const(-1),
+        read_char(),
+        is_eof,
+        if_nonzero(empty_widget(), seq(swap(), pop())),
+    )
 
 
 def out_num() -> Widget:
@@ -148,9 +165,8 @@ def parse_uint_line() -> Widget:
     """Parse an unsigned decimal integer from STDIN via `in_char` until the first non-digit.
 
     Consumes the terminating delimiter (e.g. '\\n' or space) and pushes the parsed integer.
-    Avoids `in_num` prompt/line-buffering differences between npiet and pietcc.
+    Uses `read_char_eof()` so EOF terminates cleanly without hanging.
     """
-    # Check digit on top ch without destroying it: dup, in_range('0', '9')
     cond = seq(
         dup(),
         dup(),
@@ -164,7 +180,6 @@ def parse_uint_line() -> Widget:
         not_(),
         mul(),
     )
-    # Stack: [acc, ch] -> [acc * 10 + (ch - 48), next_ch]
     body = seq(
         push_const(ord("0")),
         sub(),               # [acc, digit]
@@ -172,6 +187,58 @@ def parse_uint_line() -> Widget:
         push_const(10),
         mul(),               # [digit, acc*10]
         add(),               # [acc']
-        read_char(),         # [acc', next_ch]
+        read_char_eof(),     # [acc', next_ch]
     )
-    return seq(push_const(0), read_char(), while_loop(cond, body), pop())
+    return seq(push_const(0), read_char_eof(), while_loop(cond, body), pop())
+
+
+def parse_int_line() -> Widget:
+    """Parse a signed decimal integer from STDIN via `in_char` (optional leading '-' or '+').
+
+    Consumes the terminating delimiter (or stops on EOF) and pushes the signed integer.
+    """
+    cond = seq(
+        dup(),
+        dup(),
+        push_const(ord("0")),
+        swap(),
+        greater(),
+        not_(),
+        swap(),
+        push_const(ord("9")),
+        greater(),
+        not_(),
+        mul(),
+    )
+    body = seq(
+        push_const(ord("0")),
+        sub(),
+        swap(),
+        push_const(10),
+        mul(),
+        add(),
+        read_char_eof(),
+    )
+    handle_plus = seq(
+        dup(),
+        eq_const(ord("+")),
+        if_nonzero(seq(pop(), read_char_eof()), empty_widget()),
+    )
+    handle_sign = seq(
+        dup(),
+        eq_const(ord("-")),
+        if_nonzero(
+            seq(pop(), pop(), push_const(-1), read_char_eof()),
+            handle_plus,
+        ),
+    )
+    return seq(
+        push_const(1),
+        read_char_eof(),
+        handle_sign,
+        push_const(0),
+        swap(),
+        while_loop(cond, body),
+        pop(),
+        mul(),
+    )

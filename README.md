@@ -7,7 +7,7 @@ Piet has no runtime imports or functions: every program is a single 2D bitmap. `
 ## Install
 
 ```bash
-uv add "pietlib @ git+https://github.com/tcsenpai/pietlib.git@v0.4.0"
+uv add "pietlib @ git+https://github.com/tcsenpai/pietlib.git@v0.5.0"
 ```
 
 Or track `main`:
@@ -133,13 +133,16 @@ Every helper returns a `Widget(grid, entry_y, exit_y)`:
 
 ## Modules
 
-- `pietlib.core` — 20-color palette, `Widget`, `ops_widget`, linear-fusing `seq`, `stack_rows`, `wrap_widgets`, `halt_widget`, `finalize_program`, `write_png`
+- `pietlib.core` — 20-color palette, `Widget`, `ops_widget`, linear-fusing `seq`, `wrap_ops`, `stack_rows`, `wrap_widgets`, `halt_widget`, `finalize_program`, `write_png`
 - `pietlib.stack` — `push_const`, `dup`, `dup2`, `pop`, `drop_n`, `swap`, `swap2`, `rot`, `unrot`, `over`, `nip`, `tuck`, `pick`, `poke`, `reverse_n`, `roll`, arithmetic and comparisons
-- `pietlib.mem` — compile-time named stack `Frame` and O(1)-size dynamic `array_get`/`array_set`
+- `pietlib.mem` — compile-time named stack `Frame` (scalars, multi-arrays, `switch_case`), `alloc_zeros`, and O(1)-size dynamic `array_get`/`array_set`
 - `pietlib.math` — `eq`, `neq`, `gt`, `lt`, `lte`, `gte`, `neg`, `abs_`, `sign`, `min_`, `max_`, `clamp`, `divmod_`, `gcd`, `isqrt`, `pow_int`
 - `pietlib.flow` — `if_nonzero`, `if_zero`, `if_eq`, `switch_case`, `while_loop`, `repeat_loop`
-- `pietlib.io` — `read_num`, `read_char`, `read_until`, `parse_uint_line`, `out_num`, `out_char`, `emit_char`, `emit_str`, `emit_str_z`, `emit_newline`, `emit_digit`, `emit_binary`, `emit_hex_nibble`, `emit_hex_from_entropy`
+- `pietlib.io` — `read_num`, `read_char`, `read_char_eof`, `read_until`, `parse_uint_line`, `parse_int_line`, `out_num`, `out_char`, `emit_char`, `emit_str`, `emit_str_z`, `emit_newline`, `emit_digit`, `emit_binary`, `emit_hex_nibble`, `emit_hex_from_entropy`
 - `pietlib.text` — branchless `lookup_table`, `lookup_char`, `emit_from_alphabet`, `in_range`, `is_digit`, `is_upper`, `is_lower`, `is_alpha`, `to_upper`, `to_lower`, `parse_hex_nibble`
+- `pietlib.str` — 31-bit DJB2 string hashing (`djb2_31_*`), `str_switch`, `frame_str_switch`, `is_space`, `is_ident`, Frame byte-buffer tokenizer & I/O (`buf_read_line`, `buf_emit`, `buf_hash_djb2`, `buf_skip_spaces`, `buf_scan_token`, `buf_parse_int`)
+- `pietlib.sys` — PHB/1 host-bridge syscall widgets (`sys_request_line`, `sys_exec`, `sys_cd`, `sys_pwd_emit`, `sys_getenv_request`, `sys_setenv`, `sys_unsetenv`, `sys_time`, `sys_rand_request`)
+- `pietlib.host` — zero-dependency PHB/1 host runner (`run_host`) and `piet-host` CLI for OS-bridged Piet programs
 - `pietlib.entropy` — `read_entropy_mod`, `split_entropy` for consuming external OS entropy from stdin
 - `pietlib.bits` — `mask_bits`, `u32`, `shl`, `shr`, `shr_u32`, `not_bits`, `rotr_bits`, `rotl_bits`, `xor_bits`, `and_bits`, `or_bits`, `xor_low_byte`
 - `pietlib.encoding` — `emit_hex_fixed`/`byte`/`u32`, `decode_hex_byte`, `emit_base32_char`, `emit_base64_bytes` (with `=`/`==` padding), `decode_base64_char`/`quad`, `emit_base58_u32`/`bytes`
