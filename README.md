@@ -69,15 +69,20 @@ Every helper returns a `Widget(grid, entry_y, exit_y)`:
 ## Modules
 
 - `pietlib.core` — 20-color palette, `Widget`, `ops_widget`, `seq`, `stack_rows`, `wrap_widgets`, `halt_widget`, `finalize_program`, `write_png`
-- `pietlib.stack` — `push_const`, `dup`, `pop`, `swap`, `rot`, `unrot`, `over`, `nip`, `tuck`, `roll`, arithmetic and comparisons
+- `pietlib.stack` — `push_const`, `dup`, `pop`, `swap`, `rot`, `unrot`, `over`, `nip`, `tuck`, `pick`, `roll`, arithmetic and comparisons
 - `pietlib.flow` — `if_nonzero`, `if_zero`, `if_eq`, `switch_case`, `while_loop`, `repeat_loop`
 - `pietlib.io` — `read_num`, `read_char`, `out_num`, `out_char`, `emit_char`, `emit_str`, `emit_newline`, `emit_digit`, `emit_hex_nibble`, `emit_hex_from_entropy`
 - `pietlib.text` — branchless `lookup_table`, `lookup_char`, `emit_from_alphabet`, `ascii_to_upper`
 - `pietlib.entropy` — `read_entropy_mod`, `split_entropy` for consuming external OS entropy from stdin
+- `pietlib.bits` — `mask_bits`, `u32`, `shl`, `shr`, `shr_u32`, `not_bits`, `rotr_bits`, `rotl_bits`, `xor_bits`, `and_bits`, `or_bits`, `xor_low_byte`
+- `pietlib.encoding` — MSB-first `emit_hex_fixed`, `emit_hex_byte`, `emit_hex_u32`, `emit_base32_char`, `emit_base64_char`, `emit_base64_triple`
+- `pietlib.crypto` — `mod_pow` (RSA / Diffie-Hellman), `adler32_*`, `djb2_*`, `fnv1a_32_*`, `crc32_*` (IEEE 802.3), `luhn_check_digit`, `caesar_lower`, `xor_byte`, and FIPS 180-4 `sha256_block` / `sha256_emit_digest`
+
+Note on 32-bit math in `npiet`: stock `npiet` stores stack values as 64-bit `long`, but its `roll` implementation uses a 32-bit `int` temporary variable, which sign-extends values `>= 2^31`, and its `mod` uses C truncated `%`. All 32-bit helpers in `pietlib.bits`, `pietlib.encoding`, and `pietlib.crypto` normalize values back to `[0, 2^32 - 1]` and split wide bitwise ops into 16-bit halves so they run identically on stock `npiet` and `pietcc`.
 
 ## Running tests
 
-The test suite runs every gadget on `npiet`, `pietcc -i`, and native binaries compiled with `pietcc`:
+The test suite verifies all modules against Python's stdlib (`hashlib.sha256`, `zlib`, `base64`, `pow`) on `npiet` and `pietcc`:
 
 ```bash
 uv run --no-sync python -m unittest discover -s tests -v

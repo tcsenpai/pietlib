@@ -115,6 +115,24 @@ def tuck() -> Widget:
     return ops_widget([("dup", None), ("push", 3), ("push", 1), ("roll", None)])
 
 
+def pick(depth: int) -> Widget:
+    """Copy the item at 1-based `depth` from top of stack onto the top.
+
+    pick(1) == dup, pick(2) == over.
+    """
+    if depth < 1:
+        raise ValueError("pick depth must be >= 1")
+    if depth == 1:
+        return dup()
+    return ops_widget(
+        push_const_ops(depth)
+        + push_const_ops(depth - 1)
+        + [("roll", None), ("dup", None)]
+        + push_const_ops(depth + 1)
+        + [("push", 1), ("roll", None)]
+    )
+
+
 def eq_const(val: int) -> Widget:
     """[x] -> [1 if x == val else 0]."""
     return ops_widget(push_const_ops(val) + [("sub", None), ("not", None)])
