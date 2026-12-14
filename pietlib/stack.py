@@ -119,14 +119,17 @@ def pick(depth: int) -> Widget:
     """Copy the item at 1-based `depth` from top of stack onto the top.
 
     pick(1) == dup, pick(2) == over.
+    Uses roll(depth, -1) for depth >= 3 (O(d) shifts in npiet instead of O(d^2)).
     """
     if depth < 1:
         raise ValueError("pick depth must be >= 1")
     if depth == 1:
         return dup()
+    if depth == 2:
+        return over()
     return ops_widget(
         push_const_ops(depth)
-        + push_const_ops(depth - 1)
+        + push_const_ops(-1)
         + [("roll", None), ("dup", None)]
         + push_const_ops(depth + 1)
         + [("push", 1), ("roll", None)]
@@ -138,6 +141,7 @@ def poke(depth: int) -> Widget:
 
     [x_d, ..., x_1, v] -> [v, x_{d-1}, ..., x_1].
     poke(1) replaces the item immediately beneath `v` (same as nip).
+    Uses roll(depth+1, -1) for O(d) shifts in npiet.
     """
     if depth < 1:
         raise ValueError("poke depth must be >= 1")
@@ -145,7 +149,7 @@ def poke(depth: int) -> Widget:
         return nip()
     return ops_widget(
         push_const_ops(depth + 1)
-        + push_const_ops(depth)
+        + push_const_ops(-1)
         + [("roll", None), ("pop", None)]
         + push_const_ops(depth)
         + [("push", 1), ("roll", None)]

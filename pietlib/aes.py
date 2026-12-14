@@ -6,7 +6,7 @@ from .bits import xor_bits
 from .core import Widget, empty_widget, seq, wrap_widgets
 from .encoding import emit_hex_byte
 from .flow import if_nonzero, repeat_loop, while_loop
-from .stack import add, dup, greater, pick, pop, push_const, roll, sub, swap
+from .stack import add, drop_n, dup, greater, pick, pop, push_const, roll, sub, swap
 from .text import lookup_table
 
 
@@ -281,6 +281,143 @@ def aes128_encrypt_block() -> Widget:
     )
 
     return seq(setup, while_loop(cond, round_body), cleanup)
+
+
+def _aes_inv_sbox_table() -> list[int]:
+    """Compute the inverse 256-byte FIPS 197 S-box from the forward S-box."""
+    sbox = _aes_sbox_table()
+    inv = [0] * 256
+    for i, v in enumerate(sbox):
+        inv[v] = i
+    return inv
+
+
+def aes_inv_sbox() -> Widget:
+    """FIPS 197 InvSubBytes lookup: [byte] -> [INV_SBOX[byte]]."""
+    return lookup_table(_aes_inv_sbox_table())
+
+
+def _aes_inv_shift_rows() -> Widget:
+    """InvShiftRows on top 16 column-major state bytes [s0..s15]."""
+    perm = [0, 13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3]
+    parts: list[Widget] = []
+    for i, src in enumerate(perm):
+        parts.append(pick(16 - src + i))
+    parts.append(roll(32, 16))
+    parts.append(drop_n(16))
+    return seq(*parts)
+
+
+def _aes_inv_mix_one_column() -> Widget:
+    """InvMixColumns on top 4 bytes [a0, a1, a2, a3] using Daemen-Rijmen decomposition.
+
+    Pre-adds u = xtime(xtime(a0^a2)) to (a0, a2) and v = xtime(xtime(a1^a3)) to (a1, a3),
+    then applies forward `_aes_mix_one_column()`.
+    """
+    # Stack: [a0(4), a1(3), a2(2), a3(1)]
+    calc_u = seq(pick(4), pick(3), xor_bits(8), aes_xtime(), aes_xtime())  # [a0,a1,a2,a3, u]
+    calc_v = seq(pick(4), pick(3), xor_bits(8), aes_xtime(), aes_xtime())  # [a0,a1,a2,a3, u, v]
+    # Now [a0(6), a1(5), a2(4), a3(3), u(2), v(1)]
+    # Push [a0^u, a1^v, a2^u, a3^v], then drop old 6 items!
+    pre_xor = seq(
+        pick(6), pick(3), xor_bits(8),   # [..., u, v, a0^u] (shift +1)
+        pick(6), pick(3), xor_bits(8),   # [..., u, v, a0^u, a1^v] (shift +2)
+        pick(6), pick(5), xor_bits(8),   # [..., u, v, a0^u, a1^v, a2^u] (shift +3)
+        pick(6), pick(5), xor_bits(8),   # [..., u, v, a0^u, a1^v, a2^u, a3^v] (shift +4)
+        roll(10, 4),
+        drop_n(6),
+    )
+    return wrap_widgets([calc_u, calc_v, pre_xor, _aes_mix_one_column()], max_row_width=140)
+
+
+def _aes_inv_mix_columns() -> Widget:
+    """Apply InvMixColumns across all 4 columns of top 16 bytes [s0..s15] in a single loop."""
+    step = seq(
+        roll(17, 1),
+        _aes_inv_mix_one_column(),
+        roll(16, 4),
+        roll(17, -1),
+    )
+    return seq(push_const(4), repeat_loop(step))
+
+
+def _aes_inv_sub_bytes() -> Widget:
+    """Apply InvSBox to top 16 bytes [s0..s15] using a single loop."""
+    step = seq(pick(17), aes_inv_sbox(), swap())
+    return seq(push_const(16), repeat_loop(step), roll(32, 16), drop_n(16))
+
+
+def _aes_add_round_key_pop() -> Widget:
+    """XOR top 16 state bytes with 16 round-key bytes directly below them, consuming the key:
+    [K0..K15 (16), S0..S15 (16)] -> [S'0..S'15 (16)].
+    """
+    # Stack during loop: [K(16), S(16), S'0..S'_{i-1}(i), rem(1)]
+    # Constant depths: K_i at 33, S_i at 17 (18 after picking K_i).
+    step = seq(pick(33), pick(18), xor_bits(8), swap())
+    return seq(push_const(16), repeat_loop(step), roll(48, 16), drop_n(32))
+
+
+def _aes_next_round_key_keep() -> Widget:
+    """Expand AES-128 round key while preserving the previous key on the stack:
+    [K_r (16), rcon (1)] -> [K_r (16), K_{r+1} (16), xtime(rcon) (1)].
+    """
+    col0 = wrap_widgets(
+        [
+            pick(17), pick(5), aes_sbox(), xor_bits(8), pick(2), xor_bits(8),
+            pick(17), pick(5), aes_sbox(), xor_bits(8),
+            pick(17), pick(5), aes_sbox(), xor_bits(8),
+            pick(17), pick(9), aes_sbox(), xor_bits(8),
+        ],
+        max_row_width=140,
+    )
+    rest_step = seq(pick(18), pick(6), xor_bits(8), swap())
+    # After repeat_loop(12): [K_r(16), rcon(1), K_{r+1}(16)] -> pull rcon to top and advance it
+    finish = seq(roll(17, -1), aes_xtime())
+    return seq(col0, push_const(12), repeat_loop(rest_step), finish)
+
+
+def aes128_decrypt_block() -> Widget:
+    """FIPS 197 AES-128 single-block decryption (all 10 rounds + pre-expanded key schedule).
+
+    Stack input (bottom -> top): 16 key bytes [K0..K15], then 16 ciphertext bytes [C0..C15].
+    Stack output (bottom -> top): 16 plaintext bytes [P0..P15].
+    """
+    # 1. Move C(16) beneath K0(16), expand K0 -> K0..K10 on stack, pull C(16) back to top
+    expand_step = seq(roll(18, 1), _aes_next_round_key_keep(), roll(34, -1))
+    setup = seq(
+        roll(32, 16),        # [C(16), K0(16)]
+        push_const(1),       # [C(16), K0(16), rcon=1]
+        push_const(10),
+        repeat_loop(expand_step),  # [C(16), K0..K10 (176), rcon]
+        pop(),               # drop rcon -> [C(16), K0..K10 (176)]
+        roll(192, -16),      # pull C(16) to top -> [K0..K10 (176), S(16)]
+        _aes_add_round_key_pop(),  # consume K10 -> [K0..K9 (160), S(16)]
+        push_const(1),       # round r = 1..10
+    )
+
+    cond = seq(dup(), push_const(11), swap(), greater())
+
+    round_body = wrap_widgets(
+        [
+            roll(17, 1),                         # [K_rem..., r, S(16)]
+            _aes_inv_shift_rows(),
+            _aes_inv_sub_bytes(),
+            roll(17, -1),                        # [K_rem..., S(16), r]
+            roll(33, 1),                         # [K_older..., r, K_cur(16), S(16)]
+            _aes_add_round_key_pop(),            # [K_older..., r, S'(16)]
+            pick(17),
+            push_const(10),
+            swap(),
+            greater(),                           # MixColumns on rounds 1..9 (10 > r)
+            if_nonzero(_aes_inv_mix_columns(), empty_widget()),
+            roll(17, -1),                        # [K_older..., S''(16), r]
+            push_const(1),
+            add(),
+        ],
+        max_row_width=180,
+    )
+
+    return seq(setup, while_loop(cond, round_body), pop())
 
 
 def aes128_emit_block() -> Widget:
