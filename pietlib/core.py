@@ -71,11 +71,14 @@ class Widget:
     - Entry at (0, entry_y) heading DP = right (always WHITE lead-in).
     - Exit at (width - 1, exit_y) heading DP = right (always WHITE lead-out, except Halt).
     - Chromatic blocks along horizontal lanes have exit-edge height 1 (CC-invariant).
+    - If `ops` is set (pure linear non-branching op stream), adjacent linear widgets
+      in `seq()` fuse into a single compact chromatic strip with no white gaps.
     """
 
     grid: list[list[RGB]]
     entry_y: int
     exit_y: int
+    ops: tuple[Op, ...] | None = None
 
     @property
     def height(self) -> int:
@@ -93,7 +96,10 @@ class Widget:
 
 
 def empty_widget() -> Widget:
-    return Widget(grid=[[WHITE]], entry_y=0, exit_y=0)
+    return Widget(grid=[[WHITE]], entry_y=0, exit_y=0, ops=())
+
+
+_NON_FUSABLE_CMDS = frozenset({"pointer", "switch"})
 
 
 def ops_widget(ops: Sequence[Op], start_color: ColorIdx = (0, 1)) -> Widget:
@@ -103,8 +109,11 @@ def ops_widget(ops: Sequence[Op], start_color: ColorIdx = (0, 1)) -> Widget:
 
     row: list[RGB] = [WHITE]  # Lead-in white port
     cur = start_color
+    fusable = True
 
     for cmd, arg in ops:
+        if cmd in _NON_FUSABLE_CMDS:
+            fusable = False
         if cmd == "push":
             if arg is None or arg < 1:
                 raise ValueError(f"push requires positive integer area, got {arg}")
@@ -118,16 +127,40 @@ def ops_widget(ops: Sequence[Op], start_color: ColorIdx = (0, 1)) -> Widget:
     # Final landing block so the last command executes on entry to it
     row.append(rgb_of(cur))
     row.append(WHITE)  # Lead-out white port
-    return Widget(grid=[row], entry_y=0, exit_y=0)
+    return Widget(grid=[row], entry_y=0, exit_y=0, ops=tuple(ops) if fusable else None)
 
 
 def seq(*widgets: Widget) -> Widget:
-    """Sequentially compose widgets left-to-right, aligning exit_y to next entry_y."""
+    """Sequentially compose widgets left-to-right, fusing adjacent linear op widgets."""
     flat = [w for w in widgets if w is not None]
     if not flat:
         return empty_widget()
-    acc = flat[0]
-    for nxt in flat[1:]:
+
+    # Fuse runs of consecutive pure-linear widgets (w.ops is not None) into one ops_widget
+    fused: list[Widget] = []
+    op_buf: list[Op] = []
+    has_linear = False
+
+    def flush_ops() -> None:
+        nonlocal has_linear
+        if has_linear:
+            fused.append(ops_widget(op_buf))
+            op_buf.clear()
+            has_linear = False
+
+    for w in flat:
+        if w.ops is not None:
+            op_buf.extend(w.ops)
+            has_linear = True
+        else:
+            flush_ops()
+            fused.append(w)
+    flush_ops()
+
+    if not fused:
+        return empty_widget()
+    acc = fused[0]
+    for nxt in fused[1:]:
         acc = _seq_two(acc, nxt)
     return acc
 

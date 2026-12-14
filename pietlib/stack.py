@@ -133,6 +133,63 @@ def pick(depth: int) -> Widget:
     )
 
 
+def poke(depth: int) -> Widget:
+    """Pop top value `v` and overwrite the item at 1-based `depth` below `v`.
+
+    [x_d, ..., x_1, v] -> [v, x_{d-1}, ..., x_1].
+    poke(1) replaces the item immediately beneath `v` (same as nip).
+    """
+    if depth < 1:
+        raise ValueError("poke depth must be >= 1")
+    if depth == 1:
+        return nip()
+    return ops_widget(
+        push_const_ops(depth + 1)
+        + push_const_ops(depth)
+        + [("roll", None), ("pop", None)]
+        + push_const_ops(depth)
+        + [("push", 1), ("roll", None)]
+    )
+
+
+def drop_n(n: int) -> Widget:
+    """Pop and discard the top `n` items from the stack."""
+    if n < 0:
+        raise ValueError("drop_n count must be >= 0")
+    return ops_widget([("pop", None)] * n)
+
+
+def dup2() -> Widget:
+    """Duplicate top pair: [a, b] -> [a, b, a, b]."""
+    return ops_widget(
+        [
+            ("push", 2), ("push", 1), ("roll", None),
+            ("dup", None),
+            ("push", 3), ("push", 1), ("roll", None),
+            ("push", 2), ("push", 1), ("roll", None),
+            ("dup", None),
+            ("push", 3), ("push", 1), ("roll", None),
+        ]
+    )
+
+
+def swap2() -> Widget:
+    """Swap top two pairs: [a, b, c, d] -> [c, d, a, b]."""
+    return ops_widget([("push", 4), ("push", 2), ("roll", None)])
+
+
+def reverse_n(n: int) -> Widget:
+    """Reverse the top `n` items on the stack in place: [a_1, ..., a_n] -> [a_n, ..., a_1]."""
+    if n < 0:
+        raise ValueError("reverse_n count must be >= 0")
+    ops: list[Op] = []
+    for k in range(n, 1, -1):
+        ops.extend(push_const_ops(k))
+        ops.append(("push", 1))
+        ops.append(("roll", None))
+    return ops_widget(ops)
+
+
 def eq_const(val: int) -> Widget:
     """[x] -> [1 if x == val else 0]."""
     return ops_widget(push_const_ops(val) + [("sub", None), ("not", None)])

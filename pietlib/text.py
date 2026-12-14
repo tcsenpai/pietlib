@@ -8,8 +8,9 @@ from __future__ import annotations
 from typing import Sequence
 
 from .core import Op, Widget, ops_widget, seq
+from .flow import if_nonzero
 from .io import out_char
-from .stack import push_const_ops, sub
+from .stack import add, dup, greater, mul, not_, pop, push_const, push_const_ops, sub, swap
 
 
 def lookup_table(values: Sequence[int]) -> Widget:
@@ -70,5 +71,69 @@ def emit_from_alphabet(alphabet: str, uppercase: bool = False) -> Widget:
 
 
 def ascii_to_upper() -> Widget:
-    """Pops lowercase ASCII char ('a'..'z') and pushes uppercase ('A'..'Z')."""
+    """Pops lowercase ASCII char ('a'..'z') and pushes uppercase ('A'..'Z') (unchecked)."""
     return seq(ops_widget(push_const_ops(32)), sub())
+
+
+def in_range(lo: int, hi: int) -> Widget:
+    """Branchless inclusive range check: [x] -> [1 if lo <= x <= hi else 0]."""
+    return seq(
+        dup(),
+        push_const(lo),
+        swap(),
+        greater(),
+        not_(),              # [x, x >= lo]
+        swap(),
+        push_const(hi),
+        greater(),
+        not_(),              # [x >= lo, x <= hi]
+        mul(),
+    )
+
+
+def is_digit() -> Widget:
+    """[ch] -> [1 if '0' <= ch <= '9' else 0]."""
+    return in_range(ord("0"), ord("9"))
+
+
+def is_upper() -> Widget:
+    """[ch] -> [1 if 'A' <= ch <= 'Z' else 0]."""
+    return in_range(ord("A"), ord("Z"))
+
+
+def is_lower() -> Widget:
+    """[ch] -> [1 if 'a' <= ch <= 'z' else 0]."""
+    return in_range(ord("a"), ord("z"))
+
+
+def is_alpha() -> Widget:
+    """[ch] -> [1 if ASCII letter else 0] (branchless)."""
+    return seq(dup(), is_upper(), swap(), is_lower(), add())
+
+
+def to_upper() -> Widget:
+    """Safe branchless ASCII uppercase: leaves non-'a'..'z' characters unchanged."""
+    return seq(dup(), is_lower(), push_const(32), mul(), sub())
+
+
+def to_lower() -> Widget:
+    """Safe branchless ASCII lowercase: leaves non-'A'..'Z' characters unchanged."""
+    return seq(dup(), is_upper(), push_const(32), mul(), add())
+
+
+def parse_hex_nibble() -> Widget:
+    """Parse ASCII hex char ('0'-'9', 'a'-'f', 'A'-'F') to 0..15, or -1 if invalid."""
+    parse_alpha = seq(
+        dup(),
+        in_range(ord("a"), ord("f")),
+        if_nonzero(
+            seq(push_const(87), sub()),
+            seq(pop(), push_const(-1)),
+        ),
+    )
+    return seq(
+        to_lower(),
+        dup(),
+        is_digit(),
+        if_nonzero(seq(push_const(48), sub()), parse_alpha),
+    )

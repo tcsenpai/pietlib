@@ -13,7 +13,7 @@ uv add "pietlib @ git+https://github.com/tcsenpai/pietlib.git"
 Or pin a release tag:
 
 ```bash
-uv add "pietlib @ git+https://github.com/tcsenpai/pietlib.git@v0.2.1"
+uv add "pietlib @ git+https://github.com/tcsenpai/pietlib.git@v0.3.0"
 ```
 
 Requires Python 3.11+. To run generated PNGs, install [`npiet`](https://github.com/gleitz/npiet) or [`pietcc`](https://github.com/pwang00/pietcc).
@@ -124,15 +124,17 @@ Every helper returns a `Widget(grid, entry_y, exit_y)`:
 - `if_nonzero`, `while_loop`, and `stack_rows` route control flow with white corridors and black clockwise mirrors, allowing arbitrary nesting.
 - `lookup_table` uses `roll` to index tables in a single 1-codel-tall branchless strip.
 - `push_const(n)` factors values `> 12` recursively (`a * b + r`) to keep block areas compact.
+- `seq()` automatically fuses adjacent pure-linear `ops_widget`s into a single chromatic strip without white gaps.
 - `finalize_program(widget)` prepends a chromatic `(0, 0)` start codel and appends a minimal 3-codel halting trap.
 
 ## Modules
 
-- `pietlib.core` — 20-color palette, `Widget`, `ops_widget`, `seq`, `stack_rows`, `wrap_widgets`, `halt_widget`, `finalize_program`, `write_png`
-- `pietlib.stack` — `push_const`, `dup`, `pop`, `swap`, `rot`, `unrot`, `over`, `nip`, `tuck`, `pick`, `roll`, arithmetic and comparisons
+- `pietlib.core` — 20-color palette, `Widget`, `ops_widget`, linear-fusing `seq`, `stack_rows`, `wrap_widgets`, `halt_widget`, `finalize_program`, `write_png`
+- `pietlib.stack` — `push_const`, `dup`, `dup2`, `pop`, `drop_n`, `swap`, `swap2`, `rot`, `unrot`, `over`, `nip`, `tuck`, `pick`, `poke`, `reverse_n`, `roll`, arithmetic and comparisons
+- `pietlib.math` — `eq`, `neq`, `gt`, `lt`, `lte`, `gte`, `neg`, `abs_`, `sign`, `min_`, `max_`, `clamp`, `divmod_`, `gcd`, `isqrt`, `pow_int`
 - `pietlib.flow` — `if_nonzero`, `if_zero`, `if_eq`, `switch_case`, `while_loop`, `repeat_loop`
-- `pietlib.io` — `read_num`, `read_char`, `out_num`, `out_char`, `emit_char`, `emit_str`, `emit_newline`, `emit_digit`, `emit_hex_nibble`, `emit_hex_from_entropy`
-- `pietlib.text` — branchless `lookup_table`, `lookup_char`, `emit_from_alphabet`, `ascii_to_upper`
+- `pietlib.io` — `read_num`, `read_char`, `read_until`, `parse_uint_line`, `out_num`, `out_char`, `emit_char`, `emit_str`, `emit_str_z`, `emit_newline`, `emit_digit`, `emit_binary`, `emit_hex_nibble`, `emit_hex_from_entropy`
+- `pietlib.text` — branchless `lookup_table`, `lookup_char`, `emit_from_alphabet`, `in_range`, `is_digit`, `is_upper`, `is_lower`, `is_alpha`, `to_upper`, `to_lower`, `parse_hex_nibble`
 - `pietlib.entropy` — `read_entropy_mod`, `split_entropy` for consuming external OS entropy from stdin
 - `pietlib.bits` — `mask_bits`, `u32`, `shl`, `shr`, `shr_u32`, `not_bits`, `rotr_bits`, `rotl_bits`, `xor_bits`, `and_bits`, `or_bits`, `xor_low_byte`
 - `pietlib.encoding` — MSB-first `emit_hex_fixed`, `emit_hex_byte`, `emit_hex_u32`, `emit_base32_char`, `emit_base64_char`, `emit_base64_triple`
