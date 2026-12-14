@@ -200,8 +200,12 @@ def compute_safe_mask(grid: Sequence[Sequence[RGB]]) -> list[list[bool]]:
     return safe
 
 
-def _find_largest_rect(avail: list[list[bool]]) -> tuple[int, int, int, int] | None:
-    """Find the largest axis-aligned rectangle of True cells: returns (x0, y0, rw, rh) or None."""
+def _find_largest_rect(
+    avail: list[list[bool]],
+    min_w: int = 1,
+    min_h: int = 1,
+) -> tuple[int, int, int, int] | None:
+    """Find the largest axis-aligned rectangle of True cells with `rw >= min_w, rh >= min_h`."""
     h = len(avail)
     w = len(avail[0]) if h else 0
     heights = [0] * w
@@ -221,10 +225,11 @@ def _find_largest_rect(avail: list[list[bool]]) -> tuple[int, int, int, int] | N
             while stack and stack[-1][1] > cur_h:
                 sx, sh = stack.pop()
                 rw = x - sx
-                area = rw * sh
-                if area > best_area:
-                    best_area = area
-                    best = (sx, y - sh + 1, rw, sh)
+                if rw >= min_w and sh >= min_h:
+                    area = rw * sh
+                    if area > best_area:
+                        best_area = area
+                        best = (sx, y - sh + 1, rw, sh)
                 start = sx
             if cur_h > 0:
                 stack.append((start, cur_h))
@@ -324,13 +329,14 @@ def decorate_mondrian(
                 if all(all(r[x_base:x_end]) for r in rows_slice):
                     c_row[cx] = True
 
+        min_c = max(1, (min_cell + step - 1) // step)
         for _ in range(max_regions):
-            rect = _find_largest_rect(c_avail)
+            rect = _find_largest_rect(c_avail, min_w=min_c, min_h=min_c)
             if rect is None:
                 break
             cx0, cy0, crw, crh = rect
             x0, y0, rw, rh = cx0 * step, cy0 * step, crw * step, crh * step
-            if rw * rh < min_rect_area or rw < min_cell or rh < min_cell:
+            if rw * rh < min_rect_area:
                 break
             for cy in range(cy0, cy0 + crh):
                 c_avail[cy][cx0 : cx0 + crw] = [False] * crw
@@ -348,11 +354,11 @@ def decorate_mondrian(
         return out
 
     for _ in range(max_regions):
-        rect = _find_largest_rect(avail)
+        rect = _find_largest_rect(avail, min_w=min_cell, min_h=min_cell)
         if rect is None:
             break
         x0, y0, rw, rh = rect
-        if rw * rh < min_rect_area or rw < min_cell or rh < min_cell:
+        if rw * rh < min_rect_area:
             break
 
         # Mark rectangle claimed

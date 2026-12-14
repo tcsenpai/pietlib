@@ -18,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -526,79 +526,91 @@ def _builtin_set(f: Frame) -> Widget:
         if_nonzero(seq(push_const(0), f.set("slot")), empty_widget()),
     )
 
-    store_kv = seq(
-        clamp_lens,
-        buf_hash_djb2(f, "exp", f.get("kstart"), f.get("klen", delta=1)),
-        f.set("tmp3"),  # key_hash
-        _find_kv_slot(f, "tmp3"),
-        f.get("slot"),
-        push_const(-1),
-        eq(),
-        if_nonzero(find_empty, empty_widget()),
-        # Store hash, klen, vlen
-        f.get("slot"),
-        f.get("tmp3", delta=1),
-        f.array_set("kv_hash"),
-        f.get("slot"),
-        f.get("klen", delta=1),
-        f.array_set("kv_klen"),
-        f.get("slot"),
-        f.get("vlen", delta=1),
-        f.array_set("kv_vlen"),
-        # Copy key bytes into kv_keys[slot*KV_KEY_CAP + i]
-        f.get("slot"),
-        push_const(KV_KEY_CAP),
-        mul(),
-        f.set("tmp2"),
-        push_const(0),
-        f.set("tmp"),
-        f.while_loop(
-            lambda fr: seq(fr.get("tmp"), fr.get("klen", delta=1), lt()),
-            lambda fr: seq(
-                fr.get("tmp2"),
-                fr.get("tmp", delta=1),
-                add(),
-                fr.get("kstart", delta=1),
-                fr.get("tmp", delta=2),
-                add(),
-                fr.array_get("exp", delta=1),
-                fr.array_set("kv_keys"),
-                fr.get("tmp"),
-                push_const(1),
-                add(),
-                fr.set("tmp"),
+    store_kv = stack_rows(
+        [
+            seq(
+                clamp_lens,
+                buf_hash_djb2(f, "exp", f.get("kstart"), f.get("klen", delta=1)),
+                f.set("tmp3"),  # key_hash
+                _find_kv_slot(f, "tmp3"),
+                f.get("slot"),
+                push_const(-1),
+                eq(),
+                if_nonzero(find_empty, empty_widget()),
             ),
-        ),
-        # Copy val bytes into kv_vals[slot*KV_VAL_CAP + i]
-        f.get("slot"),
-        push_const(KV_VAL_CAP),
-        mul(),
-        f.set("tmp2"),
-        push_const(0),
-        f.set("tmp"),
-        f.while_loop(
-            lambda fr: seq(fr.get("tmp"), fr.get("vlen", delta=1), lt()),
-            lambda fr: seq(
-                fr.get("tmp2"),
-                fr.get("tmp", delta=1),
-                add(),
-                fr.get("vstart", delta=1),
-                fr.get("tmp", delta=2),
-                add(),
-                fr.array_get("exp", delta=1),
-                fr.array_set("kv_vals"),
-                fr.get("tmp"),
-                push_const(1),
-                add(),
-                fr.set("tmp"),
+            seq(
+                # Store hash, klen, vlen
+                f.get("slot"),
+                f.get("tmp3", delta=1),
+                f.array_set("kv_hash"),
+                f.get("slot"),
+                f.get("klen", delta=1),
+                f.array_set("kv_klen"),
+                f.get("slot"),
+                f.get("vlen", delta=1),
+                f.array_set("kv_vlen"),
             ),
-        ),
-        # Sync to host OS environment so child OS processes see the variable
-        sys_setenv(
-            buf_emit(f, "exp", f.get("kstart"), f.get("klen", delta=1)),
-            buf_emit(f, "exp", f.get("vstart"), f.get("vlen", delta=1)),
-        ),
-        f.set("last_rc"),
+            seq(
+                # Copy key bytes into kv_keys[slot*KV_KEY_CAP + i]
+                f.get("slot"),
+                push_const(KV_KEY_CAP),
+                mul(),
+                f.set("tmp2"),
+                push_const(0),
+                f.set("tmp"),
+                f.while_loop(
+                    lambda fr: seq(fr.get("tmp"), fr.get("klen", delta=1), lt()),
+                    lambda fr: seq(
+                        fr.get("tmp2"),
+                        fr.get("tmp", delta=1),
+                        add(),
+                        fr.get("kstart", delta=1),
+                        fr.get("tmp", delta=2),
+                        add(),
+                        fr.array_get("exp", delta=1),
+                        fr.array_set("kv_keys"),
+                        fr.get("tmp"),
+                        push_const(1),
+                        add(),
+                        fr.set("tmp"),
+                    ),
+                ),
+            ),
+            seq(
+                # Copy val bytes into kv_vals[slot*KV_VAL_CAP + i]
+                f.get("slot"),
+                push_const(KV_VAL_CAP),
+                mul(),
+                f.set("tmp2"),
+                push_const(0),
+                f.set("tmp"),
+                f.while_loop(
+                    lambda fr: seq(fr.get("tmp"), fr.get("vlen", delta=1), lt()),
+                    lambda fr: seq(
+                        fr.get("tmp2"),
+                        fr.get("tmp", delta=1),
+                        add(),
+                        fr.get("vstart", delta=1),
+                        fr.get("tmp", delta=2),
+                        add(),
+                        fr.array_get("exp", delta=1),
+                        fr.array_set("kv_vals"),
+                        fr.get("tmp"),
+                        push_const(1),
+                        add(),
+                        fr.set("tmp"),
+                    ),
+                ),
+            ),
+            seq(
+                # Sync to host OS environment so child OS processes see the variable
+                sys_setenv(
+                    buf_emit(f, "exp", f.get("kstart"), f.get("klen", delta=1)),
+                    buf_emit(f, "exp", f.get("vstart"), f.get("vlen", delta=1)),
+                ),
+                f.set("last_rc"),
+            ),
+        ]
     )
 
     return seq(
@@ -793,24 +805,25 @@ def _builtin_sha256(f: Frame) -> Widget:
             )
         )
 
-    return seq(
-        f.get("alen"),
-        push_const(0),
-        push_const(55),
-        clamp(),
-        f.set("tmp2"),
-        push_const(0),
-        f.set("tmp"),
-        sha256_init(),
-        alloc_zeros(64),
-        copy_loop,
-        write_pad,
-        seq(*pack_16_words),
-        sha256_compress(),
-        sha256_emit_digest(),
-        emit_newline(),
-        push_const(0),
-        f.set("last_rc"),
+    return stack_rows(
+        [
+            seq(
+                f.get("alen"),
+                push_const(0),
+                push_const(55),
+                clamp(),
+                f.set("tmp2"),
+                push_const(0),
+                f.set("tmp"),
+                sha256_init(),
+                alloc_zeros(64),
+            ),
+            copy_loop,
+            write_pad,
+            stack_rows([seq(*pack_16_words[i : i + 4]) for i in range(0, 16, 4)]),
+            sha256_compress(),
+            seq(sha256_emit_digest(), emit_newline(), push_const(0), f.set("last_rc")),
+        ]
     )
 
 
@@ -894,27 +907,18 @@ def build_pietsh() -> Widget:
     ]
     help_widget = stack_rows([emit_str(line) for line in help_lines])
 
+    # Order cases widest-first so right-nested switch_case minimizes total canvas width
     dispatch = frame_str_switch(
         f,
         {
-            "exit": lambda fr: seq(push_const(0), fr.set("running"), push_const(0), fr.set("last_rc"), emit_str("bye!\n")),
-            "quit": lambda fr: seq(push_const(0), fr.set("running"), push_const(0), fr.set("last_rc"), emit_str("bye!\n")),
-            "help": lambda fr: seq(help_widget, push_const(0), fr.set("last_rc")),
-            "echo": lambda fr: seq(
-                buf_emit(fr, "exp", fr.get("astart"), fr.get("alen", delta=1)),
-                emit_newline(),
-                push_const(0),
-                fr.set("last_rc"),
-            ),
-            "pwd": lambda fr: seq(sys_pwd_emit(), emit_newline(), push_const(0), fr.set("last_rc")),
-            "cd": lambda fr: seq(
-                sys_cd(buf_emit(fr, "exp", fr.get("astart"), fr.get("alen", delta=1))),
-                fr.set("last_rc"),
-            ),
+            "sha256": _builtin_sha256,
+            "calc": _builtin_calc,
             "set": _builtin_set,
             "unset": _builtin_unset,
+            "b64": _builtin_b64,
+            "rand": _builtin_rand,
+            "help": lambda fr: seq(help_widget, push_const(0), fr.set("last_rc")),
             "vars": _builtin_vars,
-            "calc": _builtin_calc,
             "hex": lambda fr: seq(
                 buf_parse_int(fr, "exp", "pos", "exp_len"),
                 emit_hex_u32(),
@@ -922,10 +926,20 @@ def build_pietsh() -> Widget:
                 push_const(0),
                 fr.set("last_rc"),
             ),
-            "b64": _builtin_b64,
-            "sha256": _builtin_sha256,
+            "cd": lambda fr: seq(
+                sys_cd(buf_emit(fr, "exp", fr.get("astart"), fr.get("alen", delta=1))),
+                fr.set("last_rc"),
+            ),
+            "echo": lambda fr: seq(
+                buf_emit(fr, "exp", fr.get("astart"), fr.get("alen", delta=1)),
+                emit_newline(),
+                push_const(0),
+                fr.set("last_rc"),
+            ),
+            "pwd": lambda fr: seq(sys_pwd_emit(), emit_newline(), push_const(0), fr.set("last_rc")),
             "time": lambda fr: seq(sys_time(), out_num(), emit_newline(), push_const(0), fr.set("last_rc")),
-            "rand": _builtin_rand,
+            "exit": lambda fr: seq(push_const(0), fr.set("running"), push_const(0), fr.set("last_rc"), emit_str("bye!\n")),
+            "quit": lambda fr: seq(push_const(0), fr.set("running"), push_const(0), fr.set("last_rc"), emit_str("bye!\n")),
         },
         default_fn=lambda fr: seq(
             sys_exec(buf_emit(fr, "exp", push_const(0), fr.get("exp_len", delta=1))),
@@ -1048,7 +1062,7 @@ def build_pietsh() -> Widget:
 
 
 def main() -> None:
-    out_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.cwd()
+    out_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
     out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
     widget = build_pietsh()
@@ -1058,7 +1072,14 @@ def main() -> None:
     t1 = time.monotonic()
     print(f"Built {raw_path.name}: {len(grid[0])}x{len(grid)} codels ({os.path.getsize(raw_path):,} B) in {t1 - t0:.2f}s")
 
-    art_grid = decorate_mondrian(grid, seed=42, palette="mondrian", max_regions=180)
+    art_grid = decorate_mondrian(
+        grid,
+        seed=42,
+        palette="mondrian",
+        min_cell=16,
+        color_prob=0.58,
+        max_regions=900,
+    )
     art_path = out_dir / "pietsh_art.png"
     write_png(art_grid, str(art_path), codel_size=1)
     t2 = time.monotonic()
