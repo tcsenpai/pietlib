@@ -1,8 +1,8 @@
 # pietlib
 
-A small, zero-dependency Python library for building [Piet](https://www.dangermouse.net/esoteric/piet.html) programs out of reusable compile-time gadgets.
+A zero-dependency Python library for building [Piet](https://www.dangermouse.net/esoteric/piet.html) programs from reusable compile-time gadgets.
 
-Piet has no runtime imports or functions: every program is a single 2D bitmap. `pietlib` lets you compose stack operations, conditionals, loops, lookup tables, and I/O helpers as isolated rectangular `Widget` blocks, then renders the result straight to a lossless 24-bit RGB PNG (no Pillow required).
+Piet has no runtime imports or functions: every program is a single 2D bitmap. `pietlib` lets you compose stack ops, control flow, lookup tables, bitwise math, encoding, and cryptographic primitives (including SHA-256 and AES-128) as isolated rectangular `Widget` blocks, then writes the result directly to a lossless 24-bit RGB PNG using Python's standard library.
 
 ## Install
 
@@ -10,15 +10,17 @@ Piet has no runtime imports or functions: every program is a single 2D bitmap. `
 uv add "pietlib @ git+https://github.com/tcsenpai/pietlib.git"
 ```
 
-Or with pip:
+Or pin a release tag:
 
 ```bash
-pip install "git+https://github.com/tcsenpai/pietlib.git"
+uv add "pietlib @ git+https://github.com/tcsenpai/pietlib.git@v0.2.1"
 ```
 
-Requires Python 3.11+. To run the generated PNGs, use an interpreter or compiler like [`npiet`](https://github.com/gleitz/npiet) or [`pietcc`](https://github.com/pwang00/pietcc).
+Requires Python 3.11+. To run generated PNGs, install [`npiet`](https://github.com/gleitz/npiet) or [`pietcc`](https://github.com/pwang00/pietcc).
 
-## Quick example
+## Examples
+
+### Countdown loop
 
 ```python
 from pietlib import (
@@ -34,7 +36,6 @@ from pietlib import (
     write_png,
 )
 
-# Read N from stdin and count down N-1 .. 0
 prog = seq(
     emit_str("count: "),
     read_num(),
@@ -47,23 +48,82 @@ write_png(grid, "countdown.png", codel_size=1)
 write_png(grid, "countdown_art.png", codel_size=8)
 ```
 
-Run it:
-
 ```bash
 echo 5 | npiet -q countdown.png
 # count: 4 3 2 1 0
 ```
 
-## How it works
+### SHA-256 in Piet
+
+```python
+from pietlib import (
+    emit_newline,
+    finalize_program,
+    read_num,
+    seq,
+    sha256_block,
+    sha256_emit_digest,
+    sha256_pad_bytes,
+    write_png,
+)
+
+prog = seq(
+    *[read_num() for _ in range(16)],
+    sha256_block(),
+    sha256_emit_digest(),
+    emit_newline(),
+)
+write_png(finalize_program(prog), "sha256.png")
+```
+
+```bash
+python3 -c 'from pietlib import sha256_pad_bytes; print("\n".join(map(str, sha256_pad_bytes(b"abc"))))' \
+  | npiet -q sha256.png
+# ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+```
+
+### AES-128 in Piet
+
+```python
+from pietlib import (
+    aes128_emit_block,
+    aes128_encrypt_block,
+    emit_newline,
+    finalize_program,
+    read_num,
+    seq,
+    write_png,
+)
+
+# Reads 16 key bytes then 16 plaintext bytes (0..255) from stdin
+prog = seq(
+    *[read_num() for _ in range(32)],
+    aes128_encrypt_block(),
+    aes128_emit_block(),
+    emit_newline(),
+)
+write_png(finalize_program(prog), "aes128.png")
+```
+
+```bash
+# NIST FIPS 197 Appendix B test vector
+python3 -c '
+k = bytes.fromhex("2b7e151628aed2a6abf7158809cf4f3c")
+p = bytes.fromhex("3243f6a8885a308d313198a2e0370734")
+print("\n".join(str(b) for b in k + p))
+' | npiet -q aes128.png
+# 3925841d02dc09fbdc118597196a0b32
+```
+
+## Layout model
 
 Every helper returns a `Widget(grid, entry_y, exit_y)`:
 
-- Execution enters on the left at `(0, entry_y)` moving right through a white lead-in codel.
-- Execution leaves on the right at `(width - 1, exit_y)` moving right through a white lead-out codel.
-- Horizontal instruction lanes use 1-codel-tall chromatic blocks, so exit codels do not depend on the Codel Chooser (`CC`) state.
-- `if_nonzero`, `while_loop`, and `stack_rows` route control flow using white corridors and black clockwise mirrors, which means branches and loops nest cleanly without leaking state.
-- `lookup_table` uses `roll` to index a stack table in a single 1-codel-tall row with no branches.
-- `push_const(n)` factors numbers larger than 12 recursively (`a * b + r`) to keep block areas small.
+- Execution enters at `(0, entry_y)` and leaves at `(width - 1, exit_y)` heading right through white lead-in/lead-out codels.
+- Horizontal instruction lanes are 1 codel tall, so exit codels never depend on Codel Chooser (`CC`) parity.
+- `if_nonzero`, `while_loop`, and `stack_rows` route control flow with white corridors and black clockwise mirrors, allowing arbitrary nesting.
+- `lookup_table` uses `roll` to index tables in a single 1-codel-tall branchless strip.
+- `push_const(n)` factors values `> 12` recursively (`a * b + r`) to keep block areas compact.
 - `finalize_program(widget)` prepends a chromatic `(0, 0)` start codel and appends a minimal 3-codel halting trap.
 
 ## Modules
@@ -76,13 +136,17 @@ Every helper returns a `Widget(grid, entry_y, exit_y)`:
 - `pietlib.entropy` — `read_entropy_mod`, `split_entropy` for consuming external OS entropy from stdin
 - `pietlib.bits` — `mask_bits`, `u32`, `shl`, `shr`, `shr_u32`, `not_bits`, `rotr_bits`, `rotl_bits`, `xor_bits`, `and_bits`, `or_bits`, `xor_low_byte`
 - `pietlib.encoding` — MSB-first `emit_hex_fixed`, `emit_hex_byte`, `emit_hex_u32`, `emit_base32_char`, `emit_base64_char`, `emit_base64_triple`
-- `pietlib.crypto` — `mod_pow` (RSA / Diffie-Hellman), `adler32_*`, `djb2_*`, `fnv1a_32_*`, `crc32_*` (IEEE 802.3), `luhn_check_digit`, `caesar_lower`, `xor_byte`, and FIPS 180-4 `sha256_block` / `sha256_emit_digest`
+- `pietlib.crypto` — `mod_pow` (RSA / Diffie-Hellman), `adler32_*`, `djb2_*`, `fnv1a_32_*`, `crc32_*` (IEEE 802.3), `luhn_check_digit`, `caesar_lower`, `xor_byte`, and FIPS 180-4 `sha256_block` / `sha256_emit_digest` / `sha256_pad_bytes`
+- `pietlib.aes` — FIPS 197 `aes128_encrypt_block`, `aes128_emit_block`, `aes_sbox`, `aes_xtime` (re-exported from `pietlib.crypto` and `pietlib`)
 
-Note on 32-bit math in `npiet`: stock `npiet` stores stack values as 64-bit `long`, but its `roll` implementation uses a 32-bit `int` temporary variable, which sign-extends values `>= 2^31`, and its `mod` uses C truncated `%`. All 32-bit helpers in `pietlib.bits`, `pietlib.encoding`, and `pietlib.crypto` normalize values back to `[0, 2^32 - 1]` and split wide bitwise ops into 16-bit halves so they run identically on stock `npiet` and `pietcc`.
+## Compatibility notes
 
-## Running tests
+- **32-bit values in `npiet`**: stock `npiet` stores stack entries as 64-bit `long`, but its `roll` command uses a 32-bit `int` temporary variable (`val`), which sign-extends values `>= 2^31`, and its `mod` uses C truncated `%`. All 32-bit helpers in `pietlib` normalize values back to `[0, 2^32 - 1]` and split wide bitwise ops into 16-bit halves so programs produce identical results on stock `npiet` and `pietcc`.
+- **Security**: cryptographic primitives here are verified against official test vectors, but Piet is an esoteric language and is neither constant-time nor hardened against side channels. Use them for fun, education, and puzzles—not production secrets.
 
-The test suite verifies all modules against Python's stdlib (`hashlib.sha256`, `zlib`, `base64`, `pow`) on `npiet` and `pietcc`:
+## Tests
+
+The test suite verifies every module against Python's standard library (`hashlib.sha256`, `zlib`, `base64`, `pow`) and official NIST FIPS 197 AES-128 test vectors on `npiet` and `pietcc`:
 
 ```bash
 uv run --no-sync python -m unittest discover -s tests -v

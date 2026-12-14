@@ -1,5 +1,6 @@
 """pietlib: Reusable compile-time Piet library and composable 2D Mondrian layout builder."""
 
+from .aes import aes128_emit_block, aes128_encrypt_block, aes_sbox, aes_xtime
 from .bits import (
     and_bits,
     mask_bits,
@@ -108,6 +109,10 @@ __all__ = [
     "adler32_finish",
     "adler32_init",
     "adler32_step",
+    "aes128_emit_block",
+    "aes128_encrypt_block",
+    "aes_sbox",
+    "aes_xtime",
     "and_bits",
     "ascii_to_upper",
     "caesar_lower",

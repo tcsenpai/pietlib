@@ -15,6 +15,8 @@ from pietlib import (
     adler32_finish,
     adler32_init,
     adler32_step,
+    aes128_emit_block,
+    aes128_encrypt_block,
     and_bits,
     caesar_lower,
     crc32_finish,
@@ -218,6 +220,35 @@ class TestBitsEncodingCrypto(unittest.TestCase):
                 words = sha256_pad_bytes(msg)
                 stdin_text = "\n".join(str(x) for x in words) + "\n"
                 expected = hashlib.sha256(msg).hexdigest() + "\n"
+                out_n = run_npiet(w, stdin_text=stdin_text)
+                self.assertEqual(out_n, expected)
+
+
+    def test_aes128_matches_nist_fips197_vectors(self) -> None:
+        # Read 16 key bytes + 16 plaintext bytes from stdin, run full 10-round FIPS 197 AES-128 in Piet!
+        w = seq(
+            *[read_num() for _ in range(32)],
+            aes128_encrypt_block(),
+            aes128_emit_block(),
+            emit_newline(),
+        )
+        vectors = [
+            # NIST FIPS 197 Appendix B
+            (
+                bytes.fromhex("2b7e151628aed2a6abf7158809cf4f3c"),
+                bytes.fromhex("3243f6a8885a308d313198a2e0370734"),
+                "3925841d02dc09fbdc118597196a0b32\n",
+            ),
+            # NIST FIPS 197 Appendix C.1
+            (
+                bytes.fromhex("000102030405060708090a0b0c0d0e0f"),
+                bytes.fromhex("00112233445566778899aabbccddeeff"),
+                "69c4e0d86a7b0430d8cdb78070b4c55a\n",
+            ),
+        ]
+        for key, pt, expected in vectors:
+            with self.subTest(key=key.hex()):
+                stdin_text = "\n".join(str(b) for b in (key + pt)) + "\n"
                 out_n = run_npiet(w, stdin_text=stdin_text)
                 self.assertEqual(out_n, expected)
 

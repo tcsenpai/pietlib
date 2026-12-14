@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 
+from .aes import aes128_emit_block, aes128_encrypt_block, aes_sbox, aes_xtime
 from .bits import and_bits, mask_bits, not_bits, rotr_bits, shr_u32, u32, xor_bits, xor_low_byte
 from .core import Widget, empty_widget, seq, wrap_widgets
 from .encoding import emit_hex_u32
