@@ -20,8 +20,8 @@ Requires Python 3.11+. To run generated PNGs, install [`npiet`](https://github.c
 
 | Project | What it is |
 | --- | --- |
+| [**`pietsh`**](https://github.com/tcsenpai/pietsh) | Real interactive Unix shell compiled into a Mondrian Piet painting (`pietsh_art.png`) with `$VAR`/`$?` expansion, in-Piet SHA-256/Base64/calc, and real OS command execution via `piet-host`. Also included in [`examples/pietsh/`](examples/pietsh/README.md). |
 | [**`pietfleur`**](https://github.com/tcsenpai/pietfleur) | Poetic API key generator compiled into an executable Mondrian Piet painting consuming external `/dev/urandom` entropy. |
-| [**`pietsh`**](examples/pietsh/README.md) | Real interactive Unix shell compiled into a Piet painting (`examples/pietsh/pietsh_art.png`) with `$VAR`/`$?` expansion, in-Piet SHA-256/Base64/calc, and real OS command execution via `piet-host`. |
 
 ## Standard library
 
