@@ -60,7 +60,7 @@ def next_color(color: ColorIdx, cmd: str) -> ColorIdx:
 
 
 def make_grid(width: int, height: int, fill: RGB = WHITE) -> list[list[RGB]]:
-    return [[fill for _ in range(width)] for _ in range(height)]
+    return [[fill] * width for _ in range(height)]
 
 
 @dataclass(frozen=True)
@@ -89,10 +89,9 @@ class Widget:
         return len(self.grid[0]) if self.grid else 0
 
     def blit_into(self, dst: list[list[RGB]], ox: int, oy: int) -> None:
+        w = self.width
         for y, row in enumerate(self.grid):
-            dst_row = dst[oy + y]
-            for x, px in enumerate(row):
-                dst_row[ox + x] = px
+            dst[oy + y][ox : ox + w] = row
 
 
 def empty_widget() -> Widget:
@@ -318,6 +317,37 @@ def stack_rows(rows: Sequence[Widget]) -> Widget:
     )
 
 
+def wrap_ops(ops: Sequence[Op], max_row_width: int = 400) -> Widget:
+    """Compile a long linear op stream into a compact multi-row rectangle via `stack_rows`.
+
+    Prevents large lookup tables (like SHA-256 K[0..63] or AES S-box) from creating
+    ultra-wide 20,000-codel strips.
+    """
+    if not ops:
+        return empty_widget()
+
+    chunks: list[list[Op]] = []
+    cur: list[Op] = []
+    cur_w = 3  # lead-in W + landing + lead-out W
+
+    for op in ops:
+        w = op[1] if (op[0] == "push" and op[1] is not None) else 1
+        if cur and cur_w + w > max_row_width:
+            chunks.append(cur)
+            cur = [op]
+            cur_w = 3 + w
+        else:
+            cur.append(op)
+            cur_w += w
+
+    if cur:
+        chunks.append(cur)
+
+    if len(chunks) == 1:
+        return ops_widget(chunks[0])
+    return stack_rows([ops_widget(c) for c in chunks])
+
+
 def wrap_widgets(widgets: Sequence[Widget], max_row_width: int = 72) -> Widget:
     """Pack a sequence of widgets into rows up to `max_row_width`, then stack rows vertically."""
     items = [w for w in widgets if w is not None]
@@ -410,13 +440,17 @@ def write_png(grid: Sequence[Sequence[RGB]], path: str | Path, codel_size: int =
     ph = h * codel_size
 
     raw = bytearray()
-    for row in grid:
-        line = bytearray(b"\x00")  # PNG filter type 0 (None)
-        for r, g, b in row:
-            px = bytes((r, g, b)) * codel_size
-            line.extend(px)
-        for _ in range(codel_size):
-            raw.extend(line)
+    if codel_size == 1:
+        for row in grid:
+            raw.append(0)
+            for r, g, b in row:
+                raw.extend((r, g, b))
+    else:
+        for row in grid:
+            line = bytearray(b"\x00")
+            for r, g, b in row:
+                line.extend(bytes((r, g, b)) * codel_size)
+            raw.extend(line * codel_size)
 
     def chunk(tag: bytes, data: bytes) -> bytes:
         crc = zlib.crc32(tag + data) & 0xFFFFFFFF

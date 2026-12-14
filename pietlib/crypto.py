@@ -351,21 +351,14 @@ def sha256_compress() -> Widget:
         roll(11, 1),         # bury W_0 into W_15 slot -> [W_1..W_15, W_0, a..h, t, W_0]
     )
 
-    w_ge_16 = seq(
-        pick(25),            # W[t-16]
-        pick(25),            # W[t-15] (24+1)
-        _sha256_sigma0_small(),
-        add(),
-        pick(17),            # W[t-7] (16+1)
-        add(),
-        pick(12),            # W[t-2] (11+1)
-        _sha256_sigma1_small(),
-        add(),
-        mask_bits(32),       # new_W on top (shift +1)
-        roll(26, 25),        # pull old W[t-16] to top
-        pop(),               # drop old W[t-16]
-        dup(),
-        roll(11, 1),         # bury new_W into W_15 slot; leave new_W on top
+    w_ge_16 = wrap_widgets(
+        [
+            seq(pick(25), pick(25), _sha256_sigma0_small(), add()),
+            seq(pick(17), add()),
+            seq(pick(12), _sha256_sigma1_small(), add(), mask_bits(32)),
+            seq(roll(26, 25), pop(), dup(), roll(11, 1)),
+        ],
+        max_row_width=1400,
     )
 
     get_w_t = seq(
@@ -378,46 +371,30 @@ def sha256_compress() -> Widget:
 
     # Step 2: temp1 = (W_t + K[t] + h + Sigma1(e) + Ch(e, f, g)) mod 2^32
     # Depths with W_t at 1: t=2, h=3, g=4, f=5, e=6, d=7, c=8, b=9, a=10
-    compute_temp1 = seq(
-        pick(2),             # t
-        lookup_table(k_consts),
-        add(),               # W_t + K[t]
-        pick(3),             # h
-        add(),
-        pick(6),             # e
-        _sha256_sigma1_big(),
-        add(),
-        # Ch(e, f, g) = (e & f) + ((~e) & g)  (disjoint bits -> add == xor!)
-        pick(6),             # e
-        pick(6),             # f (5+1)
-        and_bits(32),        # [..., sum, e&f]
-        pick(7),             # e (6+1)
-        not_bits(32),
-        pick(6),             # g (4+2)
-        and_bits(32),        # [..., sum, e&f, (~e)&g]
-        add(),               # Ch
-        add(),
-        mask_bits(32),       # temp1 at depth 1
+    compute_temp1 = wrap_widgets(
+        [
+            seq(pick(2), lookup_table(k_consts), add()),
+            seq(pick(3), add()),
+            seq(pick(6), _sha256_sigma1_big(), add()),
+            # Ch(e, f, g) = (e & f) + ((~e) & g)  (disjoint bits -> add == xor!)
+            seq(pick(6), pick(6), and_bits(32)),
+            seq(pick(7), not_bits(32), pick(6), and_bits(32)),
+            seq(add(), add(), mask_bits(32)),
+        ],
+        max_row_width=1400,
     )
 
     # Step 3: temp2 = (Sigma0(a) + Maj(a, b, c)) mod 2^32
     # Depths with temp1 at 1: t=2, h=3, g=4, f=5, e=6, d=7, c=8, b=9, a=10
-    compute_temp2 = seq(
-        pick(10),            # a
-        _sha256_sigma0_big(),# [..., temp1, S0] (a=11, b=10, c=9)
-        pick(11),            # a
-        pick(11),            # b (10+1)
-        and_bits(32),        # [..., temp1, S0, a&b] (a=12, b=11, c=10)
-        pick(12),            # a
-        pick(11),            # c (10+1)
-        and_bits(32),
-        xor_bits(32),        # [..., temp1, S0, (a&b)^(a&c)]
-        pick(11),            # b
-        pick(11),            # c (10+1)
-        and_bits(32),
-        xor_bits(32),        # [..., temp1, S0, Maj]
-        add(),
-        mask_bits(32),       # [..., temp1, temp2]
+    compute_temp2 = wrap_widgets(
+        [
+            seq(pick(10), _sha256_sigma0_big()),
+            seq(pick(11), pick(11), and_bits(32)),
+            seq(pick(12), pick(11), and_bits(32), xor_bits(32)),
+            seq(pick(11), pick(11), and_bits(32), xor_bits(32)),
+            seq(add(), mask_bits(32)),
+        ],
+        max_row_width=1400,
     )
 
     # Step 4: Update [a, b, c, d, e, f, g, h, t, temp1, temp2] -> [new_a, a, b, c, new_e, e, f, g, t+1]
@@ -496,7 +473,7 @@ def sha256_compress() -> Widget:
         if d_bury > 1:
             combine_ops.append(roll(d_bury, 1))
 
-    return seq(setup, while_loop(cond, round_body), seq(*combine_ops))
+    return wrap_widgets([setup, while_loop(cond, round_body), wrap_widgets(combine_ops, max_row_width=1200)], max_row_width=2400)
 
 
 def sha256_block() -> Widget:
@@ -632,7 +609,6 @@ def sha256_emit_digest() -> Widget:
     # Print H0 first (depth 8), then H1 (depth 7), ..., H7 (depth 1)
     parts: list[Widget] = []
     for rem in range(8, 0, -1):
-        if rem > 1:
-            parts.append(roll(rem, rem - 1))
-        parts.append(emit_hex_u32())
-    return seq(*parts)
+        w = seq(roll(rem, -1), emit_hex_u32()) if rem > 1 else emit_hex_u32()
+        parts.append(w)
+    return wrap_widgets(parts, max_row_width=1600)

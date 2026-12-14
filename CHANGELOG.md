@@ -2,6 +2,13 @@
 
 All notable changes to `pietlib` are documented here.
 
+## [0.4.1] - 2026-12-14
+
+### Changed
+- Added `wrap_ops()` in `pietlib.core` and enabled automatic wrapping in `lookup_table()` (>250 ops) plus wrapped `sha256_compress()` / `sha256_emit_digest()` rows, shrinking large crypto/REPL canvases dramatically.
+- Replaced per-pixel Python loops in `make_grid()`, `Widget.blit_into()`, and `write_png()` with row-slice operations (~30x faster grid assembly).
+- Added a conservative coarse-grid fast path to `decorate_mondrian()` for canvases >500k codels (builds & decorates 15M-codel canvases in seconds while staying 100% sound).
+
 ## [0.4.0] - 2026-12-14
 
 ### Added

@@ -286,6 +286,7 @@ def decorate_mondrian(
     min_rect_area: int = 36,
     min_cell: int = 4,
     frame_regions: bool = True,
+    max_regions: int = 120,
 ) -> list[list[RGB]]:
     """Return a Mondrian-decorated copy of `grid` with provably identical Piet execution.
 
@@ -296,13 +297,57 @@ def decorate_mondrian(
     if not colors:
         raise ValueError("palette must contain at least one canonical Piet RGB color")
 
-    h = len(grid)
-    w = len(grid[0]) if h else 0
     out = [list(row) for row in grid]
     avail = compute_safe_mask(grid)
+    h = len(avail)
+    w = len(avail[0]) if h else 0
     rng = random.Random(seed)
 
-    while True:
+    # For large canvases (>500k codels), downsample `avail` into conservative `step x step`
+    # blocks (True iff every pixel in the block is safe). Keeps rectangle finding O(1) fast
+    # while remaining 100% sound (every painted pixel is strictly inside `avail`).
+    step = 1
+    if w * h > 500_000:
+        step = max(4, int(((w * h) / 150_000) ** 0.5))
+
+    if step > 1:
+        ch = h // step
+        cw = w // step
+        c_avail = [[False] * cw for _ in range(ch)]
+        for cy in range(ch):
+            y_base = cy * step
+            rows_slice = avail[y_base : y_base + step]
+            c_row = c_avail[cy]
+            for cx in range(cw):
+                x_base = cx * step
+                x_end = x_base + step
+                if all(all(r[x_base:x_end]) for r in rows_slice):
+                    c_row[cx] = True
+
+        for _ in range(max_regions):
+            rect = _find_largest_rect(c_avail)
+            if rect is None:
+                break
+            cx0, cy0, crw, crh = rect
+            x0, y0, rw, rh = cx0 * step, cy0 * step, crw * step, crh * step
+            if rw * rh < min_rect_area or rw < min_cell or rh < min_cell:
+                break
+            for cy in range(cy0, cy0 + crh):
+                c_avail[cy][cx0 : cx0 + crw] = [False] * crw
+            if frame_regions and rw >= min_cell + 2 and rh >= min_cell + 2:
+                out[y0][x0 : x0 + rw] = [BLACK] * rw
+                out[y0 + rh - 1][x0 : x0 + rw] = [BLACK] * rw
+                for y in range(y0, y0 + rh):
+                    out[y][x0] = BLACK
+                    out[y][x0 + rw - 1] = BLACK
+                _paint_bsp_mondrian(
+                    out, x0 + 1, y0 + 1, rw - 2, rh - 2, colors, color_prob, rng, max(min_cell, step)
+                )
+            else:
+                _paint_bsp_mondrian(out, x0, y0, rw, rh, colors, color_prob, rng, max(min_cell, step))
+        return out
+
+    for _ in range(max_regions):
         rect = _find_largest_rect(avail)
         if rect is None:
             break
@@ -312,15 +357,11 @@ def decorate_mondrian(
 
         # Mark rectangle claimed
         for y in range(y0, y0 + rh):
-            arow = avail[y]
-            for x in range(x0, x0 + rw):
-                arow[x] = False
+            avail[y][x0 : x0 + rw] = [False] * rw
 
         if frame_regions and rw >= min_cell + 2 and rh >= min_cell + 2:
-            # Draw crisp 1-codel black Mondrian outer frame around dead-zone canvas
-            for x in range(x0, x0 + rw):
-                out[y0][x] = BLACK
-                out[y0 + rh - 1][x] = BLACK
+            out[y0][x0 : x0 + rw] = [BLACK] * rw
+            out[y0 + rh - 1][x0 : x0 + rw] = [BLACK] * rw
             for y in range(y0, y0 + rh):
                 out[y][x0] = BLACK
                 out[y][x0 + rw - 1] = BLACK

@@ -35,6 +35,7 @@ from .core import (
     ops_widget,
     seq,
     stack_rows,
+    wrap_ops,
     wrap_widgets,
     write_png,
 )
@@ -310,6 +311,7 @@ __all__ = [
     "u32",
     "unrot",
     "while_loop",
+    "wrap_ops",
     "wrap_widgets",
     "write_png",
     "xor_bits",

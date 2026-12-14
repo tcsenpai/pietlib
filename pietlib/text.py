@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from .core import Op, Widget, ops_widget, seq
+from .core import Op, Widget, ops_widget, seq, wrap_ops
 from .flow import if_nonzero
 from .io import out_char
 from .stack import add, dup, greater, mul, not_, pop, push_const, push_const_ops, sub, swap
@@ -47,7 +47,7 @@ def lookup_table(values: Sequence[int]) -> Widget:
     ops.append(("roll", None))
     ops.extend([("pop", None)] * (n - 1))
 
-    return ops_widget(ops)
+    return wrap_ops(ops, max_row_width=400) if len(ops) > 250 else ops_widget(ops)
 
 
 def lookup_char(alphabet: str, uppercase: bool = False) -> Widget:
