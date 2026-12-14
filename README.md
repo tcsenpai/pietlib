@@ -118,6 +118,54 @@ write_png(finalize_program(prog), "aes128.png")
 
 Swap `aes128_encrypt_block()` for `aes128_decrypt_block()` to decrypt.
 
+### Host-bridged OS programs & shell (`pietlib.sys` + `pietlib.host`)
+
+Piet has no native syscalls, only `stdin` and `stdout`. `pietlib.sys` and `pietlib.host` define a minimal framing protocol (`PHB/1`: `\x1e<OP><PAYLOAD>\x1f`) so a Piet PNG can own all application logic (REPL, parsing, variables, math, crypto) while delegating OS syscalls (`exec`, `cd`, `pwd`, `env`, `time`, `rand`, line input) to a thin host runner:
+
+```python
+from pietlib import (
+    emit_newline,
+    emit_str,
+    finalize_program,
+    out_num,
+    seq,
+    sys_exec,
+    sys_pwd_emit,
+    write_png,
+)
+
+# Everything here compiles into the PNG; piet-host only executes the OS syscall frames
+prog = seq(
+    emit_str("cwd: "),
+    sys_pwd_emit(),
+    emit_newline(),
+    sys_exec(emit_str("uname -s")),
+    emit_str("rc: "),
+    out_num(),
+    emit_newline(),
+)
+write_png(finalize_program(prog), "hello_sys.png")
+```
+
+```bash
+uv run piet-host hello_sys.png
+```
+
+For a full working Unix shell compiled into a Mondrian Piet painting, see [`examples/pietsh.py`](examples/pietsh.py):
+
+- **Inside the PNG (`pietsh_art.png`)**: the REPL loop, prompt rendering (`cwd` + non-zero `[rc]`), `#` comment stripping, `$VAR`/`$?`/`$#` expansion, an 8-slot variable table stored on the Piet stack, whitespace tokenizer, 31-bit DJB2 command dispatch, shell metacharacter detection (`|`, `>`, `<`, `;`, `&`), and built-ins (`echo`, `calc`, `hex`, `b64`, padded FIPS 180-4 `sha256`, `vars`, `help`, `exit`).
+- **In `piet-host` (`pietlib.host`)**: only the OS bridge (reading interactive lines with `readline`, running external commands via `subprocess.run`, keeping `cwd` and `env`, and serving timestamps or `/dev/urandom` bytes on request).
+
+```bash
+uv run python examples/pietsh.py
+uv run piet-host pietsh_art.png
+```
+
+## Built with `pietlib`
+
+- [**`pietfleur`**](https://github.com/tcsenpai/pietfleur) — Poetic API key generator compiled into an executable Mondrian Piet painting consuming external `/dev/urandom` entropy.
+- [**`examples/pietsh.py`**](examples/pietsh.py) — Working Unix shell compiled into a Piet painting using `pietlib.sys` and `pietlib.host`.
+
 ## Layout model
 
 Every helper returns a `Widget(grid, entry_y, exit_y)`:
